@@ -87,6 +87,69 @@
     } catch (_) {}
   }
 
+// STRUCTURED 6-PILLAR VISUAL RENDERER FOR JEE & NEET MASTER STUDY GUIDES
+  window.formatScienceSixPillars = function (m, tabNum) {
+    if (!m) return "";
+    const isJee = (EXAM === "JEE");
+    const subj = String(m.subject || "").toUpperCase();
+    const trapBank = isJee ? (window.JEE_TRAPS_BANK || []) : (window.NEET_TRAPS_BANK || []);
+    const subjTraps = trapBank.filter(t => String(t.subj || "").toUpperCase() === subj);
+    const pickedTraps = subjTraps.slice(0, 3);
+
+    const taxonomyHtml = `
+      <div class="space-y-1.5 mt-2">
+        <div class="p-2.5 rounded-lg bg-white/90 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
+          <strong>[Cluster A: NCERT Class ${m.ncert_class || "11 & 12"} Core Architecture]</strong> Direct conceptual &amp; formulaic derivations anchoring ${m.chapter_title} (${m.weightage_label || "High-Yield Module"}).
+        </div>
+        <div class="p-2.5 rounded-lg bg-white/90 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
+          <strong>[Cluster B: ${isJee ? "Multi-Concept Hybrid & Section-B Numericals" : "NCERT Line-by-Line & Assertion-Reason Statements"}]</strong> ${isJee ? "Coupled equations testing boundary conditions, integer rounding, and graphical slope/area interpretations." : "Verbatim NCERT statement verification, exception tables, and Assertion-Reason causal link audits."}
+        </div>
+        <div class="p-2.5 rounded-lg bg-white/90 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
+          <strong>[Cluster C: ${m.strategy_tag || "99+%ile Execution Framework"}]</strong> Rapid dimensional/unit checks and elimination heuristics calibrated to ${m.target_pace || "exam pace"}.
+        </div>
+      </div>
+    `;
+
+    const lawsHtml = Array.isArray(m.laws) && m.laws.length
+      ? `<div class="space-y-1.5 mt-2">` + m.laws.map((r, i) => `
+          <div class="p-2.5 rounded-lg bg-white/90 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
+            <strong>(${["i","ii","iii","iv","v","vi"][i] || (i + 1)}) ${r.name}:</strong> ${r.desc}
+          </div>
+        `).join("") + `</div>`
+      : `<p class="text-xs text-slate-800 dark:text-slate-200 leading-relaxed mt-1.5">Verify domain bounds, SI/Kelvin unit conversions, and standard sign conventions before substituting numerical values.</p>`;
+
+    const trapsHtml = pickedTraps.length
+      ? `<div class="space-y-1.5 mt-2">` + pickedTraps.map((tp, idx) => `
+          <div class="p-2.5 rounded-lg bg-white/90 dark:bg-slate-950/60 border border-rose-200 dark:border-rose-900/50 text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
+            <strong class="text-rose-700 dark:text-rose-300">Trap ${idx + 1} — ${tp.title}:</strong> ${tp.trap} <span class="text-emerald-700 dark:text-emerald-300 font-semibold">Guardrail:</span> ${tp.fix}
+          </div>
+        `).join("") + `</div>`
+      : `<p class="text-xs text-slate-800 dark:text-slate-200 leading-relaxed mt-1.5">Audit sign conventions, Kelvin temperature conversions, and limiting cases to eliminate -1 negative-marking traps.</p>`;
+
+    const triageText = isJee
+      ? `Target Pace: <strong>${m.target_pace || "1.8–2.2 mins/Q"}</strong>. Lock single-step formula applications in Pass 1; isolate multi-concept derivations and Section B Numerical Value items (+4/-1) in Pass 2 after verifying exact decimal/integer rounding.`
+      : `Target Pace: <strong>${m.target_pace || "45–60 secs/Q"}</strong>. Lock verbatim NCERT lines and direct conceptual MCQs in Pass 1; flag two-statement / Assertion-Reason items to independently verify Statement I, Statement II, and causal linkage before bubbling (+4/-1).`;
+
+    const pillars = [
+      { num: "01", title: "First-Principles Conceptual Foundation", cls: "border-indigo-300 dark:border-indigo-500/30 bg-indigo-50/70 dark:bg-indigo-950/30", tag: "text-indigo-700 dark:text-indigo-300", body: `<p class="text-xs text-slate-800 dark:text-slate-200 leading-relaxed mt-1.5">${m.overview || ""}</p>` },
+      { num: "02", title: isJee ? "Deep Concept Bridge: Textbook Routine vs. AIR Top-500 Execution" : "Deep Concept Bridge: Surface Reading vs. 700+ NCERT Precision", cls: "border-emerald-300 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-950/30", tag: "text-emerald-700 dark:text-emerald-300", body: `<p class="text-xs text-slate-800 dark:text-slate-200 leading-relaxed mt-1.5">${m.concept_bridge || ""}</p>` },
+      { num: "03", title: "Complete Sub-Topic & NTA Pattern Taxonomy", cls: "border-sky-300 dark:border-sky-500/30 bg-sky-50/70 dark:bg-sky-950/30", tag: "text-sky-700 dark:text-sky-300", body: taxonomyHtml },
+      { num: "04", title: "Annotated Laws, Theorems & Validity Domains", cls: "border-violet-300 dark:border-violet-500/30 bg-violet-50/70 dark:bg-violet-950/30", tag: "text-violet-700 dark:text-violet-300", body: lawsHtml },
+      { num: "05", title: "Negative-Marking (-1) Trap Anatomy & Guardrails", cls: "border-rose-300 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-950/30", tag: "text-rose-700 dark:text-rose-300", body: trapsHtml },
+      { num: "06", title: "Exam-Day Triage & Pacing Protocol", cls: "border-amber-300 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-950/30", tag: "text-amber-700 dark:text-amber-300", body: `<p class="text-xs text-slate-800 dark:text-slate-200 leading-relaxed mt-1.5">${triageText}</p>` }
+    ];
+
+    return `<div class="space-y-3 my-2">` + pillars.map(p => `
+      <div class="p-3.5 rounded-xl border ${p.cls}">
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-mono text-[10px] font-extrabold ${p.tag}">PILLAR ${p.num}</span>
+          <span class="text-xs font-extrabold uppercase tracking-wide ${p.tag}">${p.title}</span>
+        </div>
+        ${p.body}
+      </div>
+    `).join("") + `</div>`;
+  };
+
   function getTarget(el) {
     return el || document.getElementById("main-workspace") || document.getElementById("tab-content") || document.querySelector("main");
   }
@@ -155,8 +218,7 @@
                 <span class="font-extrabold uppercase text-[11px] text-emerald-600">COMPREHENSIVE CHAPTER OVERVIEW &amp; CONCEPT BRIDGE</span>
                 <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">12&times;12 Master Guide</span>
               </div>
-              <p>${m.overview}</p>
-              <p><strong>Concept Bridge:</strong> ${m.concept_bridge}</p>
+              ${window.formatScienceSixPillars(m)}
             </div>
 
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
@@ -304,8 +366,7 @@
                 <span class="font-extrabold uppercase text-[11px] text-emerald-600">EXHAUSTIVE NCERT OVERVIEW &amp; CONCEPT BRIDGE</span>
                 <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">12&times;12 Bio Vault</span>
               </div>
-              <p>${m.overview}</p>
-              <p><strong>Concept Bridge:</strong> ${m.concept_bridge}</p>
+              ${window.formatScienceSixPillars(m)}
             </div>
 
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
