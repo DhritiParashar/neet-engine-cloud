@@ -2093,23 +2093,30 @@ async def api_resend_otp(request: Request):
 
 
 # ==============================================================================
-# SHARED JEE & NEET SCIENCE BANK ENDPOINTS (NEON POSTGRESQL)
+# SHARED JEE & NEET SCIENCE BANK ENDPOINTS (SQLITE + NEON POSTGRESQL COMPATIBLE)
 # ==============================================================================
-import os as _sa_os
+import os as _sa_os, json as _sa_json
 from sqlalchemy import create_engine as _sa_create_engine, text as _sa_text
 
+_SCIENCE_ENGINE_CACHE = None
+
 def _get_science_engine():
-    if "engine" in globals() and globals()["engine"] is not None:
-        return globals()["engine"]
-    db_url = _sa_os.getenv("DATABASE_URL", "")
+    global _SCIENCE_ENGINE_CACHE
+    if _SCIENCE_ENGINE_CACHE is not None:
+        return _SCIENCE_ENGINE_CACHE
+    db_url = (_sa_os.getenv("DATABASE_URL") or "").strip()
+    if not db_url or "ipm_engine" in db_url:
+        db_url = "sqlite:///./science_bank_local.db"
     if db_url.startswith("postgres://"):
         db_url = "postgresql://" + db_url[len("postgres://"):]
-    return _sa_create_engine(db_url, pool_pre_ping=True)
+    _SCIENCE_ENGINE_CACHE = _sa_create_engine(db_url, pool_pre_ping=True)
+    return _SCIENCE_ENGINE_CACHE
 
+def _is_pg_science(eng):
+    return "postgres" in str(eng.url).lower()
 
 @app.get("/api/science/mock-paper")
 def get_dynamic_mock_paper(exam: str = "JEE", scope: str = "FULL", difficulty: str = "MODERATE"):
-    from sqlalchemy import text as _sa_text
     exam_code = exam.strip().upper()
     sc = scope.strip().upper()
     diff = difficulty.strip().upper()
@@ -2123,6 +2130,7 @@ def get_dynamic_mock_paper(exam: str = "JEE", scope: str = "FULL", difficulty: s
         )
     )
     eng = _get_science_engine()
+    tag_filter = "CAST(:ex AS TEXT) = ANY(exam_tags)" if _is_pg_science(eng) else "(exam_tags LIKE '%' || :ex || '%')"
     paper = []
     with eng.connect() as conn:
         if exam_code == "JEE":
@@ -2133,17 +2141,17 @@ def get_dynamic_mock_paper(exam: str = "JEE", scope: str = "FULL", difficulty: s
                            exam_tags, question_type, difficulty_tier, prompt,
                            options_json, correct_answer, explanation
                     FROM jee_neet_questions
-                    WHERE 'JEE' = ANY(exam_tags) AND subject = :s AND question_type != 'NUMERICAL_INT'
+                    WHERE {tag_filter} AND subject = :s AND question_type != 'NUMERICAL_INT'
                     ORDER BY {tier_order} LIMIT 20
-                """), {"s": subj}).mappings().all()
+                """), {"ex": "JEE", "s": subj}).mappings().all()
                 nums = conn.execute(_sa_text(f"""
                     SELECT id, question_code, subject, ncert_class, chapter_name, topic_tag,
                            exam_tags, question_type, difficulty_tier, prompt,
                            options_json, correct_answer, explanation
                     FROM jee_neet_questions
-                    WHERE 'JEE' = ANY(exam_tags) AND subject = :s AND question_type = 'NUMERICAL_INT'
+                    WHERE {tag_filter} AND subject = :s AND question_type = 'NUMERICAL_INT'
                     ORDER BY {tier_order} LIMIT 5
-                """), {"s": subj}).mappings().all()
+                """), {"ex": "JEE", "s": subj}).mappings().all()
                 for r in mcqs:
                     d = dict(r); d["mock_sec"] = "Section A (MCQ)"; d["mock_subj"] = subj; paper.append(d)
                 for r in nums:
@@ -2161,9 +2169,9 @@ def get_dynamic_mock_paper(exam: str = "JEE", scope: str = "FULL", difficulty: s
                            exam_tags, question_type, difficulty_tier, prompt,
                            options_json, correct_answer, explanation
                     FROM jee_neet_questions
-                    WHERE 'NEET' = ANY(exam_tags) AND subject = :s
+                    WHERE {tag_filter} AND subject = :s
                     ORDER BY {tier_order} LIMIT 45
-                """), {"s": subj}).mappings().all()
+                """), {"ex": "NEET", "s": subj}).mappings().all()
                 for r in rows:
                     d = dict(r); d["mock_sec"] = "Compulsory MCQ"; d["mock_subj"] = subj; paper.append(d)
     return {"ok": True, "exam": exam_code, "scope": sc, "difficulty": diff, "count": len(paper), "paper": paper}
@@ -2173,21 +2181,22 @@ def get_science_questions(exam: str = "JEE", subject: str = "", limit: int = 200
     try:
         exam_code = exam.strip().upper()
         subj_code = subject.strip().upper()
-        sql = """
+        eng = _get_science_engine()
+        tag_filter = "CAST(:exam_code AS TEXT) = ANY(exam_tags)" if _is_pg_science(eng) else "(exam_tags LIKE '%' || :exam_code || '%')"
+        sql = f"""
             SELECT id, question_code, subject, ncert_class, chapter_name, topic_tag,
                    exam_tags, question_type, difficulty_tier, prompt,
                    options_json, correct_answer, explanation
             FROM jee_neet_questions
-            WHERE CAST(:exam_code AS TEXT) = ANY(exam_tags)
+            WHERE {tag_filter}
               AND (:subj_code = '' OR subject = :subj_code)
             ORDER BY ncert_class, subject, question_code
             LIMIT :lim
         """
-        eng = _get_science_engine()
         with eng.connect() as conn:
             rows = conn.execute(
                 _sa_text(sql),
-                {"exam_code": exam_code, "subj_code": subj_code, "lim": max(1, min(limit, 1000))}
+                {"exam_code": exam_code, "subj_code": subj_code, "lim": max(1, min(limit, 2500))}
             ).mappings().all()
         return {"ok": True, "exam": exam_code, "count": len(rows), "questions": [dict(r) for r in rows]}
     except Exception as e:
@@ -2198,16 +2207,17 @@ def get_science_modules(exam: str = "JEE", subject: str = ""):
     try:
         exam_code = exam.strip().upper()
         subj_code = subject.strip().upper()
-        sql = """
+        eng = _get_science_engine()
+        tag_filter = "CAST(:exam_code AS TEXT) = ANY(exam_tags)" if _is_pg_science(eng) else "(exam_tags LIKE '%' || :exam_code || '%')"
+        sql = f"""
             SELECT id, module_code, subject, ncert_class, chapter_title, subtitle,
                    exam_tags, weightage_label, target_pace, strategy_tag,
                    overview, concept_bridge, laws_json, worked_examples_json
             FROM jee_neet_study_modules
-            WHERE CAST(:exam_code AS TEXT) = ANY(exam_tags)
+            WHERE {tag_filter}
               AND (:subj_code = '' OR subject = :subj_code)
             ORDER BY ncert_class, subject, module_code
         """
-        eng = _get_science_engine()
         with eng.connect() as conn:
             rows = conn.execute(
                 _sa_text(sql),
@@ -2217,256 +2227,329 @@ def get_science_modules(exam: str = "JEE", subject: str = ""):
     except Exception as e:
         return {"ok": False, "error": str(e), "modules": []}
 
-
-
 def _ensure_10x_science_question_bank():
     try:
-        from sqlalchemy import text as _sa_text
         import json as _json, random as _rnd
         eng = _get_science_engine()
+        is_pg = _is_pg_science(eng)
         with eng.begin() as conn:
+            if not is_pg:
+                conn.execute(_sa_text("""
+                    CREATE TABLE IF NOT EXISTS jee_neet_study_modules (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        module_code TEXT UNIQUE,
+                        subject TEXT,
+                        ncert_class INTEGER,
+                        chapter_title TEXT,
+                        subtitle TEXT,
+                        exam_tags TEXT,
+                        weightage_label TEXT,
+                        target_pace TEXT,
+                        strategy_tag TEXT,
+                        overview TEXT,
+                        concept_bridge TEXT,
+                        laws_json TEXT,
+                        worked_examples_json TEXT
+                    )
+                """))
+                conn.execute(_sa_text("""
+                    CREATE TABLE IF NOT EXISTS jee_neet_questions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        question_code TEXT UNIQUE,
+                        subject TEXT,
+                        ncert_class INTEGER,
+                        chapter_name TEXT,
+                        topic_tag TEXT,
+                        exam_tags TEXT,
+                        question_type TEXT,
+                        difficulty_tier TEXT,
+                        prompt TEXT,
+                        options_json TEXT,
+                        correct_answer TEXT,
+                        explanation TEXT
+                    )
+                """))
+
             v2_cnt = conn.execute(_sa_text("SELECT COUNT(*) FROM jee_neet_questions WHERE question_code LIKE 'JEE-10X-V2-%' OR question_code LIKE 'NEET-10X-V2-%'")).scalar() or 0
-            if v2_cnt >= 2700:
-                return
+            if v2_cnt < 2700:
+                conn.execute(_sa_text("DELETE FROM jee_neet_questions WHERE question_code LIKE 'JEE-10X-%' OR question_code LIKE 'NEET-10X-%'"))
+                rng = _rnd.Random(20261119)
 
-            conn.execute(_sa_text("DELETE FROM jee_neet_questions WHERE question_code LIKE 'JEE-10X-%' OR question_code LIKE 'NEET-10X-%'"))
-            rng = _rnd.Random(20261119)
+                def pack_mcq(code, subj, cls, chap, tag, etags, tier, prompt, correct_str, distractors, exp):
+                    opts = [correct_str] + list(distractors[:3])
+                    rng.shuffle(opts)
+                    return {
+                        "code": code, "subj": subj, "cls": cls, "chap": chap, "tag": tag,
+                        "etags": etags if is_pg else _json.dumps(etags),
+                        "qtype": "MCQ_SINGLE", "tier": tier, "prompt": prompt,
+                        "opts": _json.dumps(opts), "ans": str(opts.index(correct_str)), "exp": exp
+                    }
 
-            def pack_mcq(code, subj, cls, chap, tag, etags, tier, prompt, correct_str, distractors, exp):
-                opts = [correct_str] + list(distractors[:3])
-                rng.shuffle(opts)
-                return {
-                    "code": code, "subj": subj, "cls": cls, "chap": chap, "tag": tag,
-                    "etags": etags, "qtype": "MCQ_SINGLE", "tier": tier, "prompt": prompt,
-                    "opts": _json.dumps(opts), "ans": str(opts.index(correct_str)), "exp": exp
-                }
+                tiers = ["FOUNDATION", "CONTENDER_98_650", "AIR_TOP_500"]
+                params_list = []
 
-            tiers = ["FOUNDATION", "CONTENDER_98_650", "AIR_TOP_500"]
-            params_list = []
+                # 1. JEE PHYSICS (240 MCQs + 60 Numericals)
+                for i in range(1, 241):
+                    m = (i % 6) + 2; v = ((i % 5) + 2) * 2; q_uc = (i % 7) + 2; d_cm = ((i % 4) + 2) * 10
+                    r_ohm = ((i % 6) + 2) * 5; volt = ((i % 5) + 2) * 12; focal = ((i % 5) + 2) * 10; u_obj = focal * 2
+                    arch = i % 6
+                    if arch == 0:
+                        ke = 0.75 * m * (v ** 2)
+                        params_list.append(pack_mcq(f"JEE-10X-V2-PHY-MCQ-{i:03d}", "PHYSICS", 11, "Rotational Motion", "ROT", ["JEE"], tiers[i%3],
+                            f"A solid cylinder of mass {m} kg rolls without slipping on a horizontal surface at {v} m/s. Its total kinetic energy is:",
+                            f"{ke:.1f} J", [f"{0.5*m*(v**2):.1f} J", f"{1.25*m*(v**2):.1f} J", f"{0.25*m*(v**2):.1f} J"],
+                            "For a rolling solid cylinder (I = 1/2 mR^2), KE_total = (3/4)mv^2."))
+                    elif arch == 1:
+                        r_m = d_cm / 100.0
+                        ef = (9e9 * (q_uc * 1e-6)) / (r_m ** 2)
+                        params_list.append(pack_mcq(f"JEE-10X-V2-PHY-MCQ-{i:03d}", "PHYSICS", 12, "Electrostatics", "ELEC", ["JEE"], tiers[i%3],
+                            f"Find the magnitude of electric field in air at a distance of {d_cm} cm from a point charge of +{q_uc} uC:",
+                            f"{ef:.2e} N/C", [f"{ef/2:.2e} N/C", f"{ef*2:.2e} N/C", f"{ef/10:.2e} N/C"],
+                            "E = kq / r^2 with k = 9 x 10^9 N m^2 C^-2 and r in meters."))
+                    elif arch == 2:
+                        pwr = (volt ** 2) / r_ohm
+                        params_list.append(pack_mcq(f"JEE-10X-V2-PHY-MCQ-{i:03d}", "PHYSICS", 12, "Current Electricity", "CURR", ["JEE"], tiers[i%3],
+                            f"A resistor of {r_ohm} ohm is connected across an ideal {volt} V DC source. Power dissipated as heat is:",
+                            f"{pwr:.1f} W", [f"{pwr*2:.1f} W", f"{pwr/2:.1f} W", f"{volt*r_ohm:.1f} W"],
+                            "Joule heating power P = V^2 / R."))
+                    elif arch == 3:
+                        params_list.append(pack_mcq(f"JEE-10X-V2-PHY-MCQ-{i:03d}", "PHYSICS", 12, "Ray Optics", "OPT", ["JEE"], tiers[i%3],
+                            f"An object is placed at {u_obj} cm in front of a convex lens of focal length +{focal} cm. The image distance v is:",
+                            f"+{u_obj} cm", [f"+{focal} cm", f"-{u_obj} cm", f"+{focal//2} cm"],
+                            "At u = -2f for a converging lens, 1/v - 1/(-2f) = 1/f => v = +2f."))
+                    elif arch == 4:
+                        wl = ((i % 6) + 2) * 100
+                        ev = 1240.0 / wl
+                        params_list.append(pack_mcq(f"JEE-10X-V2-PHY-MCQ-{i:03d}", "PHYSICS", 12, "Dual Nature & Atoms", "MOD", ["JEE"], tiers[i%3],
+                            f"Monochromatic light of wavelength {wl} nm has photon energy (take hc = 1240 eV-nm):",
+                            f"{ev:.2f} eV", [f"{ev*2:.2f} eV", f"{ev/2:.2f} eV", f"{1240.0/(wl*10):.2f} eV"],
+                            "Photon energy E = hc / lambda = 1240 / lambda(nm) in eV."))
+                    else:
+                        alt = ((i % 5) + 1) * 320
+                        g_h = round(9.8 * ((6400 / (6400 + alt)) ** 2), 2)
+                        params_list.append(pack_mcq(f"JEE-10X-V2-PHY-MCQ-{i:03d}", "PHYSICS", 11, "Gravitation", "GRAV", ["JEE"], tiers[i%3],
+                            f"Taking R_earth = 6400 km and g = 9.8 m/s^2, acceleration due to gravity at altitude h = {alt} km is:",
+                            f"{g_h:.2f} m/s^2", [f"{9.8*(6400/(6400+alt)):.2f} m/s^2", "9.80 m/s^2", f"{g_h*0.5:.2f} m/s^2"],
+                            "g(h) = g * [R / (R + h)]^2."))
 
-            # 1. JEE PHYSICS (240 Diverse MCQs + 60 Numericals = 300)
-            for i in range(1, 241):
-                m = (i % 6) + 2; v = ((i % 5) + 2) * 2; q_uc = (i % 7) + 2; d_cm = ((i % 4) + 2) * 10
-                r_ohm = ((i % 6) + 2) * 5; volt = ((i % 5) + 2) * 12; focal = ((i % 5) + 2) * 10; u_obj = focal * 2
-                arch = i % 6
-                if arch == 0:
-                    ke = 0.75 * m * (v ** 2)
-                    params_list.append(pack_mcq(f"JEE-10X-V2-PHY-MCQ-{i:03d}", "PHYSICS", 11, "Rotational Motion", "ROT", ["JEE"], tiers[i%3],
-                        f"A solid cylinder of mass {m} kg rolls without slipping on a horizontal surface at {v} m/s. Its total kinetic energy is:",
-                        f"{ke:.1f} J", [f"{0.5*m*(v**2):.1f} J", f"{1.25*m*(v**2):.1f} J", f"{0.25*m*(v**2):.1f} J"],
-                        "For a rolling solid cylinder (I = 1/2 mR^2), KE_total = (3/4)mv^2."))
-                elif arch == 1:
-                    r_m = d_cm / 100.0
-                    ef = (9e9 * (q_uc * 1e-6)) / (r_m ** 2)
-                    params_list.append(pack_mcq(f"JEE-10X-V2-PHY-MCQ-{i:03d}", "PHYSICS", 12, "Electrostatics", "ELEC", ["JEE"], tiers[i%3],
-                        f"Find the magnitude of electric field in air at a distance of {d_cm} cm from a point charge of +{q_uc} uC:",
-                        f"{ef:.2e} N/C", [f"{ef/2:.2e} N/C", f"{ef*2:.2e} N/C", f"{ef/10:.2e} N/C"],
-                        "E = kq / r^2 with k = 9 x 10^9 N m^2 C^-2 and r in meters."))
-                elif arch == 2:
-                    pwr = (volt ** 2) / r_ohm
-                    params_list.append(pack_mcq(f"JEE-10X-V2-PHY-MCQ-{i:03d}", "PHYSICS", 12, "Current Electricity", "CURR", ["JEE"], tiers[i%3],
-                        f"A resistor of {r_ohm} ohm is connected across an ideal {volt} V DC source. Power dissipated as heat is:",
-                        f"{pwr:.1f} W", [f"{pwr*2:.1f} W", f"{pwr/2:.1f} W", f"{volt*r_ohm:.1f} W"],
-                        "Joule heating power P = V^2 / R."))
-                elif arch == 3:
-                    params_list.append(pack_mcq(f"JEE-10X-V2-PHY-MCQ-{i:03d}", "PHYSICS", 12, "Ray Optics", "OPT", ["JEE"], tiers[i%3],
-                        f"An object is placed at {u_obj} cm in front of a convex lens of focal length +{focal} cm. The image distance v is:",
-                        f"+{u_obj} cm", [f"+{focal} cm", f"-{u_obj} cm", f"+{focal//2} cm"],
-                        "At u = -2f for a converging lens, 1/v - 1/(-2f) = 1/f => v = +2f."))
-                elif arch == 4:
-                    wl = ((i % 6) + 2) * 100
-                    ev = 1240.0 / wl
-                    params_list.append(pack_mcq(f"JEE-10X-V2-PHY-MCQ-{i:03d}", "PHYSICS", 12, "Dual Nature & Atoms", "MOD", ["JEE"], tiers[i%3],
-                        f"Monochromatic light of wavelength {wl} nm has photon energy (take hc = 1240 eV-nm):",
-                        f"{ev:.2f} eV", [f"{ev*2:.2f} eV", f"{ev/2:.2f} eV", f"{1240.0/(wl*10):.2f} eV"],
-                        "Photon energy E = hc / lambda = 1240 / lambda(nm) in eV."))
+                for i in range(1, 61):
+                    n_mol = (i % 4) + 1; dt = ((i % 5) + 2) * 10
+                    w_j = round(n_mol * 8.3 * dt)
+                    params_list.append({
+                        "code": f"JEE-10X-V2-PHY-NUM-{i:03d}", "subj": "PHYSICS", "cls": 11, "chap": "Thermodynamics",
+                        "tag": "THERMO", "etags": ["JEE"] if is_pg else '["JEE"]', "qtype": "NUMERICAL_INT", "tier": tiers[i%3],
+                        "prompt": f"An ideal gas ({n_mol} mol) expands isobarically when heated by {dt} K (R = 8.3 J/mol-K). Work done by gas rounded to nearest integer (in J) is:",
+                        "opts": None, "ans": str(w_j), "exp": "Isobaric work W = n * R * Delta_T."
+                    })
+
+                # 2. JEE CHEMISTRY (240 MCQs + 60 Numericals)
+                for i in range(1, 241):
+                    arch = i % 5
+                    if arch == 0:
+                        k_rate = ((i % 8) + 2) * 0.01
+                        t75 = (2 * 0.693) / k_rate
+                        params_list.append(pack_mcq(f"JEE-10X-V2-CHM-MCQ-{i:03d}", "CHEMISTRY", 12, "Chemical Kinetics", "KIN", ["JEE"], tiers[i%3],
+                            f"For a first-order reaction with k = {k_rate:.2f} min^-1 (ln 2 = 0.693), time for 75% completion is:",
+                            f"{t75:.1f} min", [f"{t75/2:.1f} min", f"{t75*1.5:.1f} min", f"{0.301/k_rate:.1f} min"],
+                            "75% completion = 2 half-lives = 2 * (0.693 / k)."))
+                    elif arch == 1:
+                        m_conc = ((i % 5) + 1) * 0.1
+                        dtf = m_conc * 1.86
+                        params_list.append(pack_mcq(f"JEE-10X-V2-CHM-MCQ-{i:03d}", "CHEMISTRY", 12, "Solutions", "SOL", ["JEE"], tiers[i%3],
+                            f"Freezing point depression of a {m_conc:.1f} m aqueous glucose solution (Kf = 1.86 K kg/mol) is:",
+                            f"{dtf:.3f} K", [f"{dtf*2:.3f} K", f"{dtf/2:.3f} K", "1.860 K"],
+                            "Delta_Tf = i * Kf * m with van't Hoff factor i = 1 for glucose."))
+                    elif arch == 2:
+                        hyb_cases = [
+                            ("SF6", "sp3d2 (Octahedral)", ["sp3d (Trigonal bipyramidal)", "d2sp3 (Square planar)", "sp3 (Tetrahedral)"]),
+                            ("XeF4", "sp3d2 (Square planar)", ["sp3 (Tetrahedral)", "sp3d (See-saw)", "sp2 (Trigonal planar)"]),
+                            ("PCl5", "sp3d (Trigonal bipyramidal)", ["sp3d2 (Octahedral)", "sp3 (Pyramidal)", "dsp2 (Square planar)"]),
+                            ("BF3", "sp2 (Trigonal planar)", ["sp3 (Pyramidal)", "sp (Linear)", "sp3d (T-shaped)"])
+                        ]
+                        sp, corr, dist = hyb_cases[i % 4]
+                        params_list.append(pack_mcq(f"JEE-10X-V2-CHM-MCQ-{i:03d}", "CHEMISTRY", 11, "Chemical Bonding", "BOND", ["JEE"], tiers[i%3],
+                            f"According to VSEPR theory, the hybridization and molecular geometry of {sp} (Set #{i}) are:",
+                            corr, dist, f"Steric number calculation around the central atom in {sp} yields {corr}."))
+                    elif arch == 3:
+                        org_cases = [
+                            ("Anisole with HI (1 equiv, 373 K)", "Phenol + Methyl iodide", ["Iodobenzene + Methanol", "Benzene + CH3I", "2-Iodoanisole"]),
+                            ("Cumene hydroperoxide with dilute H2SO4", "Phenol + Acetone", ["Benzaldehyde + Methanol", "Benzoic acid + Ethanol", "Acetophenone + H2O"]),
+                            ("Benzaldehyde with 50% NaOH (Cannizzaro)", "Benzyl alcohol + Sodium benzoate", ["Cinnamic acid", "Benzoin", "Phenol + Formate"]),
+                            ("Primary amide (RCONH2) with Br2 + KOH", "Primary amine with one less carbon", ["Nitrile (RCN)", "Carboxylic acid", "Secondary amine"])
+                        ]
+                        reag, corr, dist = org_cases[i % 4]
+                        params_list.append(pack_mcq(f"JEE-10X-V2-CHM-MCQ-{i:03d}", "CHEMISTRY", 12, "Organic Mechanisms", "ORG", ["JEE"], tiers[i%3],
+                            f"Identify the major organic product(s) obtained upon treating {reag} (Drill #{i}):",
+                            corr, dist, f"Standard NCERT Class 12 Organic reaction mechanism for {reag} gives {corr}."))
+                    else:
+                        ph_exp = (i % 5) + 2
+                        params_list.append(pack_mcq(f"JEE-10X-V2-CHM-MCQ-{i:03d}", "CHEMISTRY", 11, "Ionic Equilibrium", "EQUIL", ["JEE"], tiers[i%3],
+                            f"What is the pH of a {10**(-ph_exp):.0e} M aqueous HCl solution at 298 K?",
+                            f"{ph_exp}.0", [f"{14 - ph_exp}.0", f"{ph_exp + 1}.0", f"{ph_exp - 1}.0"],
+                            "For strong monoprotic acid [H+] = C, pH = -log10([H+])."))
+
+                for i in range(1, 61):
+                    ec = round(0.70 + (i % 15) * 0.02, 2)
+                    ea = round(-0.20 - (i % 10) * 0.02, 2)
+                    mv = round((ec - ea) * 1000)
+                    params_list.append({
+                        "code": f"JEE-10X-V2-CHM-NUM-{i:03d}", "subj": "CHEMISTRY", "cls": 12, "chap": "Electrochemistry",
+                        "tag": "ELEC", "etags": ["JEE"] if is_pg else '["JEE"]', "qtype": "NUMERICAL_INT", "tier": tiers[i%3],
+                        "prompt": f"Given E0_cathode = +{ec:.2f} V and E0_anode = {ea:.2f} V, standard EMF E0_cell (in mV) is:",
+                        "opts": None, "ans": str(mv), "exp": "E0_cell = E0_cathode - E0_anode; multiply by 1000 for mV."
+                    })
+
+                # 3. JEE MATHEMATICS (240 MCQs + 60 Numericals)
+                for i in range(1, 241):
+                    arch = i % 6
+                    if arch == 0:
+                        a = (i % 7) + 2; b = (i % 5) + 3
+                        params_list.append(pack_mcq(f"JEE-10X-V2-MAT-MCQ-{i:03d}", "MATHEMATICS", 12, "Limits & Continuity", "LIM", ["JEE"], tiers[i%3],
+                            f"Evaluate lim (x -> 0) [sin({a}x) / ({b}x)]:",
+                            f"{a}/{b}", [f"{b}/{a}", "1", "0"],
+                            "Using lim(u->0) sin(u)/u = 1, the limit equals a/b."))
+                    elif arch == 1:
+                        n_pow = (i % 6) + 3
+                        params_list.append(pack_mcq(f"JEE-10X-V2-MAT-MCQ-{i:03d}", "MATHEMATICS", 12, "Definite Integration", "INT", ["JEE"], tiers[i%3],
+                            f"Evaluate integral from 0 to pi/2 of [cos^{n_pow}(x) / (sin^{n_pow}(x) + cos^{n_pow}(x))] dx:",
+                            "pi / 4", ["pi / 2", f"pi / {n_pow}", "1 / 2"],
+                            "Applying King's property f(pi/2 - x) gives 2I = pi/2 => I = pi/4."))
+                    elif arch == 2:
+                        d1 = (i % 5) + 2; d2 = (i % 4) + 3; k_sc = (i % 3) + 2
+                        det_val = (k_sc ** 3) * (d1 * d2)
+                        params_list.append(pack_mcq(f"JEE-10X-V2-MAT-MCQ-{i:03d}", "MATHEMATICS", 12, "Matrices & Determinants", "MAT", ["JEE"], tiers[i%3],
+                            f"If A is a 3x3 matrix with |A| = {d1 * d2}, then |{k_sc}A| equals:",
+                            str(det_val), [str(k_sc * d1 * d2), str((k_sc ** 2) * d1 * d2), str(3 * k_sc * d1 * d2)],
+                            "For an n x n matrix, |kA| = k^n |A| = k^3 |A|."))
+                    elif arch == 3:
+                        a1 = (i % 6) + 2; d_ap = (i % 4) + 3; n_t = 10
+                        s10 = (n_t // 2) * (2 * a1 + (n_t - 1) * d_ap)
+                        params_list.append(pack_mcq(f"JEE-10X-V2-MAT-MCQ-{i:03d}", "MATHEMATICS", 11, "Sequences & Series", "SEQ", ["JEE"], tiers[i%3],
+                            f"Find the sum of the first 10 terms of an AP with first term a = {a1} and common difference d = {d_ap}:",
+                            str(s10), [str(s10 + 10), str(s10 - 10), str(a1 + 9 * d_ap)],
+                            "S_n = (n/2)[2a + (n-1)d]."))
+                    elif arch == 4:
+                        p_a = round(0.2 + (i % 4) * 0.1, 1); p_b = round(0.3 + (i % 3) * 0.1, 1)
+                        p_union = round(p_a + p_b - p_a * p_b, 2)
+                        params_list.append(pack_mcq(f"JEE-10X-V2-MAT-MCQ-{i:03d}", "MATHEMATICS", 12, "Probability", "PROB", ["JEE"], tiers[i%3],
+                            f"If A and B are independent events with P(A) = {p_a:.1f} and P(B) = {p_b:.1f}, find P(A U B):",
+                            f"{p_union:.2f}", [f"{p_a + p_b:.2f}", f"{p_a * p_b:.2f}", f"{1 - p_union:.2f}"],
+                            "For independent events, P(A U B) = P(A) + P(B) - P(A)P(B)."))
+                    else:
+                        r_c = (i % 6) + 2; h_c = (i % 5) + 1; k_c = (i % 4) + 2
+                        params_list.append(pack_mcq(f"JEE-10X-V2-MAT-MCQ-{i:03d}", "MATHEMATICS", 11, "Conic Sections", "CONIC", ["JEE"], tiers[i%3],
+                            f"Find the radius of the circle (x - {h_c})^2 + (y + {k_c})^2 = {r_c ** 2}:",
+                            str(r_c), [str(r_c ** 2), str(h_c + k_c), str(2 * r_c)],
+                            "Standard form (x - h)^2 + (y - k)^2 = r^2 gives r = sqrt(r^2)."))
+
+                for i in range(1, 61):
+                    c_val = (i % 8) + 2
+                    params_list.append({
+                        "code": f"JEE-10X-V2-MAT-NUM-{i:03d}", "subj": "MATHEMATICS", "cls": 12, "chap": "Definite Integrals",
+                        "tag": "CALC", "etags": ["JEE"] if is_pg else '["JEE"]', "qtype": "NUMERICAL_INT", "tier": tiers[i%3],
+                        "prompt": f"Evaluate the definite integral of f(x) = 2x from x = 0 to x = {c_val}:",
+                        "opts": None, "ans": str(c_val ** 2), "exp": "Antiderivative of 2x is x^2; [x^2]_0^c = c^2."
+                    })
+
+                # 4. NEET 1,800 Items
+                qtypes = ["MCQ_SINGLE", "ASSERTION_REASON", "STATEMENT_I_II"]
+                for i in range(1, 451):
+                    qt = qtypes[i % 3]
+                    wl = ((i % 7) + 2) * 100; ev = round(1240.0 / wl, 2)
+                    p_txt = f"A photon has wavelength {wl} nm (hc = 1240 eV-nm). Its energy is {ev:.2f} eV." if qt != "MCQ_SINGLE" else f"Calculate the energy of a photon of wavelength {wl} nm (hc = 1240 eV-nm):"
+                    if qt == "ASSERTION_REASON":
+                        p_txt = f"Assertion (A): {p_txt}\nReason (R): Photon energy is inversely proportional to wavelength (E = hc/lambda)."
+                    elif qt == "STATEMENT_I_II":
+                        p_txt = f"Statement I: {p_txt}\nStatement II: Increasing wavelength increases photon momentum."
+                    corr = f"{ev:.2f} eV" if qt == "MCQ_SINGLE" else ("Both A and R are true and R is the correct explanation of A" if qt == "ASSERTION_REASON" else "Statement I is true but Statement II is false")
+                    dists = [f"{ev*2:.2f} eV", f"{ev/2:.2f} eV", f"{ev+1:.2f} eV"] if qt == "MCQ_SINGLE" else ["Both statements are true", "Both statements are false", "Assertion is false but Reason is true"]
+                    item = pack_mcq(f"NEET-10X-V2-PHY-{i:03d}", "PHYSICS", 12, "Modern Physics & Optics", "NEET_PHY", ["NEET"], tiers[i%3], p_txt, corr, dists, "E = hc/lambda = 1240/lambda(nm); momentum p = h/lambda decreases with wavelength.")
+                    item["qtype"] = qt; params_list.append(item)
+
+                    m_c = ((i % 6) + 1) * 0.1; dtf = round(m_c * 1.86, 3)
+                    c_txt = f"A {m_c:.1f} m aqueous urea solution (Kf = 1.86 K kg/mol) shows freezing point depression of {dtf:.3f} K." if qt != "MCQ_SINGLE" else f"Calculate freezing point depression for {m_c:.1f} m aqueous urea (Kf = 1.86 K kg/mol):"
+                    if qt == "ASSERTION_REASON":
+                        c_txt = f"Assertion (A): {c_txt}\nReason (R): Urea is a non-electrolyte in water with van't Hoff factor i = 1."
+                    elif qt == "STATEMENT_I_II":
+                        c_txt = f"Statement I: {c_txt}\nStatement II: Adding non-volatile solute elevates the freezing point of water."
+                    item = pack_mcq(f"NEET-10X-V2-CHM-{i:03d}", "CHEMISTRY", 12, "Solutions & Colligative Properties", "NEET_CHM", ["NEET"], tiers[i%3], c_txt,
+                        f"{dtf:.3f} K" if qt == "MCQ_SINGLE" else corr,
+                        [f"{dtf*2:.3f} K", f"{dtf/2:.3f} K", "1.860 K"] if qt == "MCQ_SINGLE" else dists,
+                        "Delta_Tf = i * Kf * m; non-volatile solutes depress freezing point.")
+                    item["qtype"] = qt; params_list.append(item)
+
+                    a_pct = (i % 20) + 15; g_pct = 50 - a_pct
+                    b_txt = f"In double-stranded DNA with {a_pct}% Adenine, Guanine constitutes {g_pct}% of total bases." if qt != "MCQ_SINGLE" else f"If double-stranded DNA contains {a_pct}% Adenine, what is the percentage of Guanine?"
+                    if qt == "ASSERTION_REASON":
+                        b_txt = f"Assertion (A): {b_txt}\nReason (R): By Chargaff's rule, A = T and G = C so A + G = 50% in dsDNA."
+                    elif qt == "STATEMENT_I_II":
+                        b_txt = f"Statement I: {b_txt}\nStatement II: Adenine pairs with Guanine via three hydrogen bonds."
+                    item = pack_mcq(f"NEET-10X-V2-BOT-{i:03d}", "BOTANY", 12, "Molecular Basis of Inheritance", "NEET_BOT", ["NEET"], tiers[i%3], b_txt,
+                        f"{g_pct}%" if qt == "MCQ_SINGLE" else corr,
+                        [f"{a_pct}%", f"{100-2*a_pct}%", "25%"] if qt == "MCQ_SINGLE" else dists,
+                        "Chargaff's base-pairing rule: %A + %G = 50% in dsDNA.")
+                    item["qtype"] = qt; params_list.append(item)
+
+                    hr = 68 + (i % 15); sv = 65 + (i % 10); co = hr * sv
+                    z_txt = f"At heart rate {hr} beats/min and stroke volume {sv} mL, cardiac output is {co} mL/min." if qt != "MCQ_SINGLE" else f"Calculate cardiac output when heart rate is {hr} beats/min and stroke volume is {sv} mL:"
+                    if qt == "ASSERTION_REASON":
+                        z_txt = f"Assertion (A): {z_txt}\nReason (R): Cardiac output equals stroke volume multiplied by heart rate per minute."
+                    elif qt == "STATEMENT_I_II":
+                        z_txt = f"Statement I: {z_txt}\nStatement II: The SA node normally generates 120-140 action potentials per minute."
+                    item = pack_mcq(f"NEET-10X-V2-ZOO-{i:03d}", "ZOOLOGY", 11, "Body Fluids & Circulation", "NEET_ZOO", ["NEET"], tiers[i%3], z_txt,
+                        f"{co} mL/min" if qt == "MCQ_SINGLE" else corr,
+                        [f"{hr*50} mL/min", f"{sv*50} mL/min", "3600 mL/min"] if qt == "MCQ_SINGLE" else dists,
+                        "Cardiac Output = Stroke Volume x Heart Rate (SA node fires ~70-75/min).")
+                    item["qtype"] = qt; params_list.append(item)
+
+                if is_pg:
+                    stmt = _sa_text("""
+                        INSERT INTO jee_neet_questions
+                        (question_code, subject, ncert_class, chapter_name, topic_tag, exam_tags, question_type, difficulty_tier, prompt, options_json, correct_answer, explanation)
+                        VALUES (:code, :subj, :cls, :chap, :tag, :etags, :qtype, :tier, :prompt, CAST(:opts AS jsonb), :ans, :exp)
+                        ON CONFLICT (question_code) DO NOTHING
+                    """)
                 else:
-                    alt = ((i % 5) + 1) * 320
-                    g_h = round(9.8 * ((6400 / (6400 + alt)) ** 2), 2)
-                    params_list.append(pack_mcq(f"JEE-10X-V2-PHY-MCQ-{i:03d}", "PHYSICS", 11, "Gravitation", "GRAV", ["JEE"], tiers[i%3],
-                        f"Taking R_earth = 6400 km and g = 9.8 m/s^2, acceleration due to gravity at altitude h = {alt} km is:",
-                        f"{g_h:.2f} m/s^2", [f"{9.8*(6400/(6400+alt)):.2f} m/s^2", "9.80 m/s^2", f"{g_h*0.5:.2f} m/s^2"],
-                        "g(h) = g * [R / (R + h)]^2."))
+                    stmt = _sa_text("""
+                        INSERT OR IGNORE INTO jee_neet_questions
+                        (question_code, subject, ncert_class, chapter_name, topic_tag, exam_tags, question_type, difficulty_tier, prompt, options_json, correct_answer, explanation)
+                        VALUES (:code, :subj, :cls, :chap, :tag, :etags, :qtype, :tier, :prompt, :opts, :ans, :exp)
+                    """)
+                conn.execute(stmt, params_list)
 
-            for i in range(1, 61):
-                n_mol = (i % 4) + 1; dt = ((i % 5) + 2) * 10
-                w_j = round(n_mol * 8.3 * dt)
-                params_list.append({
-                    "code": f"JEE-10X-V2-PHY-NUM-{i:03d}", "subj": "PHYSICS", "cls": 11, "chap": "Thermodynamics",
-                    "tag": "THERMO", "etags": ["JEE"], "qtype": "NUMERICAL_INT", "tier": tiers[i%3],
-                    "prompt": f"An ideal gas ({n_mol} mol) expands isobarically when heated by {dt} K (R = 8.3 J/mol-K). Work done by gas rounded to nearest integer (in J) is:",
-                    "opts": None, "ans": str(w_j), "exp": "Isobaric work W = n * R * Delta_T."
-                })
-
-            # 2. JEE CHEMISTRY (240 Diverse MCQs + 60 Numericals = 300)
-            for i in range(1, 241):
-                arch = i % 5
-                if arch == 0:
-                    k_rate = ((i % 8) + 2) * 0.01
-                    t75 = (2 * 0.693) / k_rate
-                    params_list.append(pack_mcq(f"JEE-10X-V2-CHM-MCQ-{i:03d}", "CHEMISTRY", 12, "Chemical Kinetics", "KIN", ["JEE"], tiers[i%3],
-                        f"For a first-order reaction with k = {k_rate:.2f} min^-1 (ln 2 = 0.693), time for 75% completion is:",
-                        f"{t75:.1f} min", [f"{t75/2:.1f} min", f"{t75*1.5:.1f} min", f"{0.301/k_rate:.1f} min"],
-                        "75% completion = 2 half-lives = 2 * (0.693 / k)."))
-                elif arch == 1:
-                    m_conc = ((i % 5) + 1) * 0.1
-                    dtf = m_conc * 1.86
-                    params_list.append(pack_mcq(f"JEE-10X-V2-CHM-MCQ-{i:03d}", "CHEMISTRY", 12, "Solutions", "SOL", ["JEE"], tiers[i%3],
-                        f"Freezing point depression of a {m_conc:.1f} m aqueous glucose solution (Kf = 1.86 K kg/mol) is:",
-                        f"{dtf:.3f} K", [f"{dtf*2:.3f} K", f"{dtf/2:.3f} K", "1.860 K"],
-                        "Delta_Tf = i * Kf * m with van't Hoff factor i = 1 for glucose."))
-                elif arch == 2:
-                    hyb_cases = [
-                        ("SF6", "sp3d2 (Octahedral)", ["sp3d (Trigonal bipyramidal)", "d2sp3 (Square planar)", "sp3 (Tetrahedral)"]),
-                        ("XeF4", "sp3d2 (Square planar)", ["sp3 (Tetrahedral)", "sp3d (See-saw)", "sp2 (Trigonal planar)"]),
-                        ("PCl5", "sp3d (Trigonal bipyramidal)", ["sp3d2 (Octahedral)", "sp3 (Pyramidal)", "dsp2 (Square planar)"]),
-                        ("BF3", "sp2 (Trigonal planar)", ["sp3 (Pyramidal)", "sp (Linear)", "sp3d (T-shaped)"])
-                    ]
-                    sp, corr, dist = hyb_cases[i % 4]
-                    params_list.append(pack_mcq(f"JEE-10X-V2-CHM-MCQ-{i:03d}", "CHEMISTRY", 11, "Chemical Bonding", "BOND", ["JEE"], tiers[i%3],
-                        f"According to VSEPR theory, the hybridization and molecular geometry of {sp} (Set #{i}) are:",
-                        corr, dist, f"Steric number calculation around the central atom in {sp} yields {corr}."))
-                elif arch == 3:
-                    org_cases = [
-                        ("Anisole with HI (1 equiv, 373 K)", "Phenol + Methyl iodide", ["Iodobenzene + Methanol", "Benzene + CH3I", "2-Iodoanisole"]),
-                        ("Cumene hydroperoxide with dilute H2SO4", "Phenol + Acetone", ["Benzaldehyde + Methanol", "Benzoic acid + Ethanol", "Acetophenone + H2O"]),
-                        ("Benzaldehyde with 50% NaOH (Cannizzaro)", "Benzyl alcohol + Sodium benzoate", ["Cinnamic acid", "Benzoin", "Phenol + Formate"]),
-                        ("Primary amide (RCONH2) with Br2 + KOH", "Primary amine with one less carbon", ["Nitrile (RCN)", "Carboxylic acid", "Secondary amine"])
-                    ]
-                    reag, corr, dist = org_cases[i % 4]
-                    params_list.append(pack_mcq(f"JEE-10X-V2-CHM-MCQ-{i:03d}", "CHEMISTRY", 12, "Organic Mechanisms", "ORG", ["JEE"], tiers[i%3],
-                        f"Identify the major organic product(s) obtained upon treating {reag} (Drill #{i}):",
-                        corr, dist, f"Standard NCERT Class 12 Organic reaction mechanism for {reag} gives {corr}."))
-                else:
-                    ph_exp = (i % 5) + 2
-                    params_list.append(pack_mcq(f"JEE-10X-V2-CHM-MCQ-{i:03d}", "CHEMISTRY", 11, "Ionic Equilibrium", "EQUIL", ["JEE"], tiers[i%3],
-                        f"What is the pH of a {10**(-ph_exp):.0e} M aqueous HCl solution at 298 K?",
-                        f"{ph_exp}.0", [f"{14 - ph_exp}.0", f"{ph_exp + 1}.0", f"{ph_exp - 1}.0"],
-                        "For strong monoprotic acid [H+] = C, pH = -log10([H+])."))
-
-            for i in range(1, 61):
-                ec = round(0.70 + (i % 15) * 0.02, 2)
-                ea = round(-0.20 - (i % 10) * 0.02, 2)
-                mv = round((ec - ea) * 1000)
-                params_list.append({
-                    "code": f"JEE-10X-V2-CHM-NUM-{i:03d}", "subj": "CHEMISTRY", "cls": 12, "chap": "Electrochemistry",
-                    "tag": "ELEC", "etags": ["JEE"], "qtype": "NUMERICAL_INT", "tier": tiers[i%3],
-                    "prompt": f"Given E0_cathode = +{ec:.2f} V and E0_anode = {ea:.2f} V, standard EMF E0_cell (in mV) is:",
-                    "opts": None, "ans": str(mv), "exp": "E0_cell = E0_cathode - E0_anode; multiply by 1000 for mV."
-                })
-
-            # 3. JEE MATHEMATICS (240 Diverse MCQs + 60 Numericals = 300)
-            for i in range(1, 241):
-                arch = i % 6
-                if arch == 0:
-                    a = (i % 7) + 2; b = (i % 5) + 3
-                    params_list.append(pack_mcq(f"JEE-10X-V2-MAT-MCQ-{i:03d}", "MATHEMATICS", 12, "Limits & Continuity", "LIM", ["JEE"], tiers[i%3],
-                        f"Evaluate lim (x -> 0) [sin({a}x) / ({b}x)]:",
-                        f"{a}/{b}", [f"{b}/{a}", "1", "0"],
-                        "Using lim(u->0) sin(u)/u = 1, the limit equals a/b."))
-                elif arch == 1:
-                    n_pow = (i % 6) + 3
-                    params_list.append(pack_mcq(f"JEE-10X-V2-MAT-MCQ-{i:03d}", "MATHEMATICS", 12, "Definite Integration", "INT", ["JEE"], tiers[i%3],
-                        f"Evaluate integral from 0 to pi/2 of [cos^{n_pow}(x) / (sin^{n_pow}(x) + cos^{n_pow}(x))] dx:",
-                        "pi / 4", ["pi / 2", f"pi / {n_pow}", "1 / 2"],
-                        "Applying King's property f(pi/2 - x) gives 2I = pi/2 => I = pi/4."))
-                elif arch == 2:
-                    d1 = (i % 5) + 2; d2 = (i % 4) + 3; k_sc = (i % 3) + 2
-                    det_val = (k_sc ** 3) * (d1 * d2)
-                    params_list.append(pack_mcq(f"JEE-10X-V2-MAT-MCQ-{i:03d}", "MATHEMATICS", 12, "Matrices & Determinants", "MAT", ["JEE"], tiers[i%3],
-                        f"If A is a 3x3 matrix with |A| = {d1 * d2}, then |{k_sc}A| equals:",
-                        str(det_val), [str(k_sc * d1 * d2), str((k_sc ** 2) * d1 * d2), str(3 * k_sc * d1 * d2)],
-                        "For an n x n matrix, |kA| = k^n |A| = k^3 |A|."))
-                elif arch == 3:
-                    a1 = (i % 6) + 2; d_ap = (i % 4) + 3; n_t = 10
-                    s10 = (n_t // 2) * (2 * a1 + (n_t - 1) * d_ap)
-                    params_list.append(pack_mcq(f"JEE-10X-V2-MAT-MCQ-{i:03d}", "MATHEMATICS", 11, "Sequences & Series", "SEQ", ["JEE"], tiers[i%3],
-                        f"Find the sum of the first 10 terms of an AP with first term a = {a1} and common difference d = {d_ap}:",
-                        str(s10), [str(s10 + 10), str(s10 - 10), str(a1 + 9 * d_ap)],
-                        "S_n = (n/2)[2a + (n-1)d]."))
-                elif arch == 4:
-                    p_a = round(0.2 + (i % 4) * 0.1, 1); p_b = round(0.3 + (i % 3) * 0.1, 1)
-                    p_union = round(p_a + p_b - p_a * p_b, 2)
-                    params_list.append(pack_mcq(f"JEE-10X-V2-MAT-MCQ-{i:03d}", "MATHEMATICS", 12, "Probability", "PROB", ["JEE"], tiers[i%3],
-                        f"If A and B are independent events with P(A) = {p_a:.1f} and P(B) = {p_b:.1f}, find P(A U B):",
-                        f"{p_union:.2f}", [f"{p_a + p_b:.2f}", f"{p_a * p_b:.2f}", f"{1 - p_union:.2f}"],
-                        "For independent events, P(A U B) = P(A) + P(B) - P(A)P(B)."))
-                else:
-                    r_c = (i % 6) + 2; h_c = (i % 5) + 1; k_c = (i % 4) + 2
-                    params_list.append(pack_mcq(f"JEE-10X-V2-MAT-MCQ-{i:03d}", "MATHEMATICS", 11, "Conic Sections", "CONIC", ["JEE"], tiers[i%3],
-                        f"Find the radius of the circle (x - {h_c})^2 + (y + {k_c})^2 = {r_c ** 2}:",
-                        str(r_c), [str(r_c ** 2), str(h_c + k_c), str(2 * r_c)],
-                        "Standard form (x - h)^2 + (y - k)^2 = r^2 gives r = sqrt(r^2)."))
-
-            for i in range(1, 61):
-                c_val = (i % 8) + 2
-                params_list.append({
-                    "code": f"JEE-10X-V2-MAT-NUM-{i:03d}", "subj": "MATHEMATICS", "cls": 12, "chap": "Definite Integrals",
-                    "tag": "CALC", "etags": ["JEE"], "qtype": "NUMERICAL_INT", "tier": tiers[i%3],
-                    "prompt": f"Evaluate the definite integral of f(x) = 2x from x = 0 to x = {c_val}:",
-                    "opts": None, "ans": str(c_val ** 2), "exp": "Antiderivative of 2x is x^2; [x^2]_0^c = c^2."
-                })
-
-            # 4. NEET 1,800 Diverse Items (450 Physics, 450 Chemistry, 450 Botany, 450 Zoology)
-            qtypes = ["MCQ_SINGLE", "ASSERTION_REASON", "STATEMENT_I_II"]
-            for i in range(1, 451):
-                qt = qtypes[i % 3]
-                wl = ((i % 7) + 2) * 100; ev = round(1240.0 / wl, 2)
-                p_txt = f"A photon has wavelength {wl} nm (hc = 1240 eV-nm). Its energy is {ev:.2f} eV." if qt != "MCQ_SINGLE" else f"Calculate the energy of a photon of wavelength {wl} nm (hc = 1240 eV-nm):"
-                if qt == "ASSERTION_REASON":
-                    p_txt = f"Assertion (A): {p_txt}\nReason (R): Photon energy is inversely proportional to wavelength (E = hc/lambda)."
-                elif qt == "STATEMENT_I_II":
-                    p_txt = f"Statement I: {p_txt}\nStatement II: Increasing wavelength increases photon momentum."
-                corr = f"{ev:.2f} eV" if qt == "MCQ_SINGLE" else ("Both A and R are true and R is the correct explanation of A" if qt == "ASSERTION_REASON" else "Statement I is true but Statement II is false")
-                dists = [f"{ev*2:.2f} eV", f"{ev/2:.2f} eV", f"{ev+1:.2f} eV"] if qt == "MCQ_SINGLE" else ["Both statements are true", "Both statements are false", "Assertion is false but Reason is true"]
-                item = pack_mcq(f"NEET-10X-V2-PHY-{i:03d}", "PHYSICS", 12, "Modern Physics & Optics", "NEET_PHY", ["NEET"], tiers[i%3], p_txt, corr, dists, "E = hc/lambda = 1240/lambda(nm); momentum p = h/lambda decreases with wavelength.")
-                item["qtype"] = qt; params_list.append(item)
-
-                m_c = ((i % 6) + 1) * 0.1; dtf = round(m_c * 1.86, 3)
-                c_txt = f"A {m_c:.1f} m aqueous urea solution (Kf = 1.86 K kg/mol) shows freezing point depression of {dtf:.3f} K." if qt != "MCQ_SINGLE" else f"Calculate freezing point depression for {m_c:.1f} m aqueous urea (Kf = 1.86 K kg/mol):"
-                if qt == "ASSERTION_REASON":
-                    c_txt = f"Assertion (A): {c_txt}\nReason (R): Urea is a non-electrolyte in water with van't Hoff factor i = 1."
-                elif qt == "STATEMENT_I_II":
-                    c_txt = f"Statement I: {c_txt}\nStatement II: Adding non-volatile solute elevates the freezing point of water."
-                item = pack_mcq(f"NEET-10X-V2-CHM-{i:03d}", "CHEMISTRY", 12, "Solutions & Colligative Properties", "NEET_CHM", ["NEET"], tiers[i%3], c_txt,
-                    f"{dtf:.3f} K" if qt == "MCQ_SINGLE" else corr,
-                    [f"{dtf*2:.3f} K", f"{dtf/2:.3f} K", "1.860 K"] if qt == "MCQ_SINGLE" else dists,
-                    "Delta_Tf = i * Kf * m; non-volatile solutes depress freezing point.")
-                item["qtype"] = qt; params_list.append(item)
-
-                a_pct = (i % 20) + 15; g_pct = 50 - a_pct
-                b_txt = f"In double-stranded DNA with {a_pct}% Adenine, Guanine constitutes {g_pct}% of total bases." if qt != "MCQ_SINGLE" else f"If double-stranded DNA contains {a_pct}% Adenine, what is the percentage of Guanine?"
-                if qt == "ASSERTION_REASON":
-                    b_txt = f"Assertion (A): {b_txt}\nReason (R): By Chargaff's rule, A = T and G = C so A + G = 50% in dsDNA."
-                elif qt == "STATEMENT_I_II":
-                    b_txt = f"Statement I: {b_txt}\nStatement II: Adenine pairs with Guanine via three hydrogen bonds."
-                item = pack_mcq(f"NEET-10X-V2-BOT-{i:03d}", "BOTANY", 12, "Molecular Basis of Inheritance", "NEET_BOT", ["NEET"], tiers[i%3], b_txt,
-                    f"{g_pct}%" if qt == "MCQ_SINGLE" else corr,
-                    [f"{a_pct}%", f"{100-2*a_pct}%", "25%"] if qt == "MCQ_SINGLE" else dists,
-                    "Chargaff's base-pairing rule: %A + %G = 50% in dsDNA.")
-                item["qtype"] = qt; params_list.append(item)
-
-                hr = 68 + (i % 15); sv = 65 + (i % 10); co = hr * sv
-                z_txt = f"At heart rate {hr} beats/min and stroke volume {sv} mL, cardiac output is {co} mL/min." if qt != "MCQ_SINGLE" else f"Calculate cardiac output when heart rate is {hr} beats/min and stroke volume is {sv} mL:"
-                if qt == "ASSERTION_REASON":
-                    z_txt = f"Assertion (A): {z_txt}\nReason (R): Cardiac output equals stroke volume multiplied by heart rate per minute."
-                elif qt == "STATEMENT_I_II":
-                    z_txt = f"Statement I: {z_txt}\nStatement II: The SA node normally generates 120-140 action potentials per minute."
-                item = pack_mcq(f"NEET-10X-V2-ZOO-{i:03d}", "ZOOLOGY", 11, "Body Fluids & Circulation", "NEET_ZOO", ["NEET"], tiers[i%3], z_txt,
-                    f"{co} mL/min" if qt == "MCQ_SINGLE" else corr,
-                    [f"{hr*50} mL/min", f"{sv*50} mL/min", "3600 mL/min"] if qt == "MCQ_SINGLE" else dists,
-                    "Cardiac Output = Stroke Volume x Heart Rate (SA node fires ~70-75/min).")
-                item["qtype"] = qt; params_list.append(item)
-
-            stmt = _sa_text("""
-                INSERT INTO jee_neet_questions
-                (question_code, subject, ncert_class, chapter_name, topic_tag, exam_tags, question_type, difficulty_tier, prompt, options_json, correct_answer, explanation)
-                VALUES (:code, :subj, :cls, :chap, :tag, :etags, :qtype, :tier, :prompt, CAST(:opts AS jsonb), :ans, :exp)
-                ON CONFLICT (question_code) DO NOTHING
-            """)
-            conn.execute(stmt, params_list)
+            mod_cnt = conn.execute(_sa_text("SELECT COUNT(*) FROM jee_neet_study_modules")).scalar() or 0
+            if mod_cnt == 0:
+                chapters = conn.execute(_sa_text("""
+                    SELECT DISTINCT subject, ncert_class, chapter_name, exam_tags
+                    FROM jee_neet_questions
+                    ORDER BY ncert_class, subject, chapter_name
+                """)).fetchall()
+                for idx, (subj, cls, chap, etags) in enumerate(chapters, 1):
+                    tag_str = _json.dumps(etags) if isinstance(etags, list) else str(etags)
+                    prefix = "NEET" if "NEET" in tag_str else "JEE"
+                    m_code = f"{prefix}-{subj[:3].upper()}-C{cls}-M{idx:02d}"
+                    ins_mod = _sa_text("""
+                        INSERT OR IGNORE INTO jee_neet_study_modules
+                        (module_code, subject, ncert_class, chapter_title, subtitle, exam_tags, weightage_label, target_pace, strategy_tag, overview, concept_bridge, laws_json, worked_examples_json)
+                        VALUES (:mc, :subj, :cls, :chap, :subt, :et, :wt, :pace, :stag, :ov, :cb, :laws, :we)
+                    """) if not is_pg else _sa_text("""
+                        INSERT INTO jee_neet_study_modules
+                        (module_code, subject, ncert_class, chapter_title, subtitle, exam_tags, weightage_label, target_pace, strategy_tag, overview, concept_bridge, laws_json, worked_examples_json)
+                        VALUES (:mc, :subj, :cls, :chap, :subt, :et, :wt, :pace, :stag, :ov, :cb, CAST(:laws AS jsonb), CAST(:we AS jsonb))
+                        ON CONFLICT (module_code) DO NOTHING
+                    """)
+                    conn.execute(ins_mod, {
+                        "mc": m_code, "subj": subj, "cls": cls, "chap": chap,
+                        "subt": f"NCERT Class {cls} {subj} Master Module",
+                        "et": etags if is_pg else tag_str,
+                        "wt": "High Yield", "pace": "25 mins", "stag": "Core Concept + Drills",
+                        "ov": f"Complete NCERT Class {cls} conceptual breakdown and problem-solving framework for {chap}.",
+                        "cb": f"Bridges NCERT Class {cls} fundamentals in {chap} directly to exam-level numerical and assertion-reason problems.",
+                        "laws": _json.dumps([{"title": "Core Formula & Principle", "formula": f"Key NCERT Class {cls} laws for {chap}", "note": "Verify units and sign conventions before substituting."}]),
+                        "we": _json.dumps([{"problem": f"Standard {chap} application drill", "steps": ["Identify given parameters in SI units.", "Apply the governing conservation or rate equation.", "Verify dimensional consistency."], "answer": "Solved in Practice Bank"}])
+                    })
     except Exception as _e:
         print("10x Science bank seeder note:", _e)
 
-import threading as _threading
-_threading.Thread(target=_ensure_10x_science_question_bank, daemon=True).start()
+_ensure_10x_science_question_bank()
+

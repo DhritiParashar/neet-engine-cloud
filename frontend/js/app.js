@@ -83,3 +83,153 @@ window.addEventListener("DOMContentLoaded", () => {
   if (ws) _splitObs.observe(ws, { childList: true, subtree: true });
   setTimeout(() => window.applySplitPaneScroll(), 200);
 });
+
+// ==============================================================================
+// UNIVERSAL WORKING SHUFFLE ENGINE v2 (CAT 8003, GRE 8007, JEE 8004, NEET 8005)
+// ==============================================================================
+(function () {
+  function fisherYates(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  window.triggerWorkingDrillShuffle = async function (btnEl) {
+    const origHtml = btnEl ? btnEl.innerHTML : "";
+    if (btnEl) { btnEl.disabled = true; btnEl.innerHTML = "&#8635; Shuffling..."; }
+
+    try {
+      // 1. JEE / NEET Science Portals (8004 / 8005)
+      if (Array.isArray(window._SCI_QUESTIONS) && window._SCI_QUESTIONS.length) {
+        fisherYates(window._SCI_QUESTIONS);
+        if (window._SCI_ATT) window._SCI_ATT[Number(window._SCI_MOD_IDX || 0)] = {};
+        window._SCI_QIDX = 0;
+        if (window._T2_ATT) window._T2_ATT[Number(window._T2_MOD_IDX || 0)] = {};
+        window._T2_QIDX = 0;
+        if (window._NT2_ATT) window._NT2_ATT[Number(window._NT2_MOD_IDX || 0)] = {};
+        window._NT2_QIDX = 0;
+        window._T3_ANS = {}; window._T3_RES = {};
+        window._NT3_ANS = {}; window._NT3_RES = {};
+        const t = Number(window._ACTIVE_SCI_TAB || 1);
+        if (t === 1 && typeof window.renderScienceTab1 === "function") { window.renderScienceTab1(); return; }
+        if (t === 2 && typeof window.renderScienceTab2 === "function") { window.renderScienceTab2(); return; }
+        if (t === 3 && typeof window.renderScienceTab3 === "function") { window.renderScienceTab3(); return; }
+      }
+
+      // 2. Shuffle every global drill/question array in CAT / GRE (8003 / 8007)
+      if (typeof window.QUANT_DRILL_STATE === "object") {
+        window.QUANT_DRILL_STATE = {};
+        window.QUANT_DRILL_IDX = 0;
+      }
+      Object.keys(window).forEach(k => {
+        try {
+          const val = window[k];
+          if (Array.isArray(val) && val.length > 1 && val[0] && typeof val[0] === "object" && (val[0].prompt || val[0].q || val[0].stem || val[0].questions)) {
+            fisherYates(val);
+            if (Array.isArray(val[0].questions)) fisherYates(val[0].questions);
+          } else if (val && typeof val === "object" && !Array.isArray(val) && /BANK|SHORTCUTS|MODULES|DRILLS/i.test(k)) {
+            Object.keys(val).forEach(subK => {
+              const subV = val[subK];
+              if (Array.isArray(subV) && subV.length > 1) fisherYates(subV);
+              else if (subV && typeof subV === "object") {
+                if (Array.isArray(subV.extraDrills)) fisherYates(subV.extraDrills);
+                if (Array.isArray(subV.questions)) fisherYates(subV.questions);
+                if (Array.isArray(subV.drills)) fisherYates(subV.drills);
+              }
+            });
+          }
+        } catch (_) {}
+      });
+
+      // 3. If a "Reset Seen Pool" button exists (CAT Tab 2 & Tab 3), click it to fetch a fresh non-repetitive PostgreSQL batch
+      const resetPoolBtn = Array.from(document.querySelectorAll("button")).find(
+        b => /^Reset Seen Pool$/i.test((b.textContent || "").trim())
+      );
+      if (resetPoolBtn) {
+        resetPoolBtn.click();
+        return;
+      }
+
+      // 4. Re-render active CAT/GRE tab so shuffled Question 1 displays immediately
+      const activeNav = Array.from(document.querySelectorAll("button")).find(b =>
+        /^[1-3]\.\s+/.test((b.textContent || "").trim()) &&
+        (b.className.includes("bg-indigo-600") || b.className.includes("bg-emerald-600"))
+      );
+      if (activeNav) {
+        activeNav.click();
+      } else if (typeof window.renderActiveTab === "function") {
+        window.renderActiveTab();
+      }
+    } finally {
+      setTimeout(() => {
+        if (btnEl && document.body.contains(btnEl)) {
+          btnEl.disabled = false;
+          btnEl.innerHTML = origHtml || "&#128256; Shuffle Fresh Set";
+        }
+      }, 250);
+    }
+  };
+
+  function injectShuffleControls() {
+    // A. Next to "View All XX" (CAT & GRE Tab 1)
+    document.querySelectorAll("button").forEach(btn => {
+      if (btn.dataset.v2Shuffle) return;
+      const txt = (btn.textContent || "").trim();
+
+      if (/^View All\s+\d+/i.test(txt) && btn.parentElement) {
+        btn.dataset.v2Shuffle = "1";
+        // Remove any stale old shuffle button next to it
+        Array.from(btn.parentElement.querySelectorAll("button")).forEach(oldB => {
+          if (/Shuffle Fresh Set/i.test(oldB.textContent || "")) oldB.remove();
+        });
+        const s = document.createElement("button");
+        s.type = "button";
+        s.onclick = (e) => { e.stopPropagation(); window.triggerWorkingDrillShuffle(s); };
+        s.className = "px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold cursor-pointer shadow-sm";
+        s.innerHTML = "&#128256; Shuffle Fresh Set";
+        btn.parentElement.appendChild(s);
+      }
+
+      // B. Right beside "Reset Seen Pool" (CAT Tab 2 & Tab 3)
+      if (/^Reset Seen Pool$/i.test(txt) && btn.parentElement) {
+        btn.dataset.v2Shuffle = "1";
+        const s = document.createElement("button");
+        s.type = "button";
+        s.onclick = (e) => { e.stopPropagation(); window.triggerWorkingDrillShuffle(s); };
+        s.className = "px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer shadow-sm mr-2";
+        s.innerHTML = "&#128256; Shuffle Fresh Set";
+        btn.parentElement.insertBefore(s, btn);
+      }
+
+      // C. Right beside "Reset Studio" (JEE & NEET Tab 3)
+      if (/^Reset Studio$/i.test(txt) && btn.parentElement) {
+        btn.dataset.v2Shuffle = "1";
+        const s = document.createElement("button");
+        s.type = "button";
+        s.onclick = (e) => { e.stopPropagation(); window.triggerWorkingDrillShuffle(s); };
+        s.className = "px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold cursor-pointer shadow-sm";
+        s.innerHTML = "&#128256; Shuffle Fresh Set";
+        btn.parentElement.insertBefore(s, btn);
+      }
+    });
+
+    // D. Inside "Attempted: X/Y • Correct: Z" row (JEE & NEET Tab 1 & Tab 2)
+    document.querySelectorAll("div").forEach(div => {
+      if (div.dataset.v2Shuffle) return;
+      const txt = (div.textContent || "").trim();
+      if (div.children.length <= 2 && /^Attempted:\s*\d+\/\d+/.test(txt)) {
+        div.dataset.v2Shuffle = "1";
+        const s = document.createElement("button");
+        s.type = "button";
+        s.onclick = (e) => { e.stopPropagation(); window.triggerWorkingDrillShuffle(s); };
+        s.className = "ml-2 px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-extrabold cursor-pointer shadow-sm";
+        s.innerHTML = "&#128256; Shuffle Fresh Set";
+        div.appendChild(s);
+      }
+    });
+  }
+
+  setInterval(injectShuffleControls, 300);
+})();

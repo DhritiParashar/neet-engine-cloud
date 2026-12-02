@@ -4,3 +4,7 @@ __pycache__/
 venv/
 .venv/
 .DS_Store
+_uvicorn_*.log
+*.db
+*.sqlite
+*.sqlite3
