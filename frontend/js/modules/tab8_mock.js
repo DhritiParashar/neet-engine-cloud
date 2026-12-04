@@ -654,7 +654,7 @@ window.resolveCandidateName = function () {
   const hdrTxt = (document.querySelector("header")?.innerText || "").replace(/Master Engine/g, "");
   const m = hdrTxt.match(/([A-Z][a-z]{1,15}\s+[A-Z][a-z]{1,15})/);
   if (m && !/Target Campuses|Dark Mode|Free Demo|Standard|Speed Track/i.test(m[1])) return m[1];
-  return "Dina Shah";
+  return "Student";
 };
 
 window.printOfficialDiagnosticMarksheet = function () {

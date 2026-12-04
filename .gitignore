@@ -8,3 +8,4 @@ _uvicorn_*.log
 *.db
 *.sqlite
 *.sqlite3
+*.sqlite*

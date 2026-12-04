@@ -535,7 +535,7 @@ window.renderMockSimulator4 = async function (el) {
       alert("Detailed item snapshot is available for all newly submitted mocks.");
       return;
     }
-    const candidate = (window.CURRENT_USER && window.CURRENT_USER.name) ? window.CURRENT_USER.name : "Dina Shah";
+    const candidate = (window.CURRENT_USER && window.CURRENT_USER.name) ? window.CURRENT_USER.name : "Student";
     const dateStr = st.dateStr || new Date().toLocaleDateString("en-GB");
     const elapsedSec = Math.max(1, (st.totalSeconds || 3600) - (st.secondsLeft || 0));
     const pacePerQ = (elapsedSec / st.questions.length).toFixed(1);
