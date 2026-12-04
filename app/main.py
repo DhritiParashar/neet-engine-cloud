@@ -2047,8 +2047,11 @@ def api_get_pyq(exam: str = "ALL", year: str = "ALL"):
 
 @app.on_event("startup")
 def on_startup_seed_postgrad():
-    # Startup seeding disabled — Neon shared science bank managed via offline seeder
-    pass
+    def _bg_postgrad_seed():
+        # Startup seeding disabled — Neon shared science bank managed via offline seeder
+        pass
+    _run_seed_bg(_bg_postgrad_seed)
+
 
 @app.get("/api/questions/catalog")
 async def api_questions_catalog(source_type: str = "", chapter: str = "", section: str = "", limit: int = 100):
