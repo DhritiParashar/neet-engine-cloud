@@ -293,7 +293,7 @@ window.renderVerbalStudio3 = function (el) {
 // ==============================================================================
 
 // ==============================================================================
-// PROCTORED 5-BLUEPRINT MOCK ENGINE + OFFICIAL DIAGNOSTIC MARKSHEET PDF (TAB 4)
+// PROCTORED 5-BLUEPRINT MOCK ENGINE + OFFICIAL DIAGNOSTIC SCORE REPORT PDF (TAB 4)
 // ==============================================================================
 
 // ==============================================================================
@@ -600,7 +600,7 @@ window.renderMockSimulator4 = async function (el) {
       <body>
         <div class="hdr">
           <div style="font-size:11px; font-weight:800; color:#4f46e5; letter-spacing:1px;">GOALISB ${exam} EVALUATION ENGINE</div>
-          <h1 style="margin:4px 0; font-size:20px;">OFFICIAL ${exam} DIAGNOSTIC MARKSHEET</h1>
+          <h1 style="margin:4px 0; font-size:20px;">OFFICIAL ${exam} DIAGNOSTIC SCORE REPORT</h1>
           <div style="font-size:12px; color:#334155;">
             <strong>Candidate:</strong> ${candidate} &nbsp;|&nbsp;
             <strong>Assessment Serial ID:</strong> ${st.serialId} &nbsp;|&nbsp;
@@ -695,7 +695,7 @@ window.renderMockSimulator4 = async function (el) {
           <td class="py-2.5 px-3 font-mono font-extrabold text-indigo-600">${h.serialId || (exam + "-2026-" + (1000 + idx))}</td>
           <td class="py-2.5 px-3 text-slate-500">${h.date || ""} ${h.time || ""}</td>
           <td class="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200">${h.blueprint || bp.title}</td>
-          <td class="py-2.5 px-3 font-extrabold text-emerald-600">${h.score} / ${h.maxScore}</td>
+          <td class="py-2.5 px-3 font-extrabold text-emerald-600">${(h.score ?? h.netScore ?? 0)} / ${(h.maxScore || h.totalMarks || h.maxMarks || ((Array.isArray(h.questions) ? h.questions.length : 66) * (String(h.blueprint || "").includes("CAT") ? 3 : 1)))}</td>
           <td class="py-2.5 px-3 font-bold">${h.accuracy}% (${h.correct || 0}C/${h.wrong || 0}W)</td>
           <td class="py-2.5 px-3 text-right">
             <button type="button" onclick="window.downloadOfficialMarksheet4('${h.serialId}')" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold cursor-pointer">PDF</button>
@@ -893,7 +893,7 @@ window.renderScoreForecaster6 = function (el) {
           <td class="py-2.5 px-3 font-mono font-extrabold text-indigo-600">${h.serialId}</td>
           <td class="py-2.5 px-3 text-slate-500">${h.date} ${h.time || ""}</td>
           <td class="py-2.5 px-3 font-bold">${h.blueprint}</td>
-          <td class="py-2.5 px-3 font-extrabold text-emerald-600">${h.score} / ${h.maxScore}</td>
+          <td class="py-2.5 px-3 font-extrabold text-emerald-600">${(h.score ?? h.netScore ?? 0)} / ${(h.maxScore || h.totalMarks || h.maxMarks || ((Array.isArray(h.questions) ? h.questions.length : 66) * (String(h.blueprint || "").includes("CAT") ? 3 : 1)))}</td>
           <td class="py-2.5 px-3">${h.accuracy}%</td>
           <td class="py-2.5 px-3 text-right">
             <button type="button" onclick="window.downloadOfficialMarksheet4('${h.serialId}')" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold cursor-pointer">Download PDF</button>

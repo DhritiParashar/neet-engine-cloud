@@ -552,7 +552,7 @@ window.printOfficialDiagnosticMarksheet = function () {
       <div style="border-bottom:2px solid #1e1b4b; padding-bottom:10px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:flex-end;">
         <div>
           <div style="font-size:10px; font-weight:700; letter-spacing:1px; color:#4338ca; text-transform:uppercase;">GOALisB ${hostTag} Evaluation Engine</div>
-          <h1 style="font-size:18px; font-weight:800; margin:2px 0; color:#0f172a;">OFFICIAL ${hostTag} DIAGNOSTIC MARKSHEET</h1>
+          <h1 style="font-size:18px; font-weight:800; margin:2px 0; color:#0f172a;">OFFICIAL ${hostTag} DIAGNOSTIC SCORE REPORT</h1>
           <div style="font-size:11px; color:#334155;">
             <strong>Candidate:</strong> ${candidateName} &nbsp;|&nbsp;
             <strong>Assessment Serial ID:</strong> <span style="font-family:monospace; font-weight:700; color:#1e1b4b;">${serialId}</span> &nbsp;|&nbsp;
@@ -765,7 +765,7 @@ window.printOfficialDiagnosticMarksheet = function () {
       <div style="border-bottom:2px solid #1e1b4b; padding-bottom:10px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:flex-end;">
         <div>
           <div style="font-size:10px; font-weight:700; letter-spacing:1px; color:#4338ca; text-transform:uppercase;">GOALisB ${hostTag} Evaluation Engine</div>
-          <h1 style="font-size:18px; font-weight:800; margin:2px 0; color:#0f172a;">OFFICIAL ${hostTag} DIAGNOSTIC MARKSHEET</h1>
+          <h1 style="font-size:18px; font-weight:800; margin:2px 0; color:#0f172a;">OFFICIAL ${hostTag} DIAGNOSTIC SCORE REPORT</h1>
           <div style="font-size:11px; color:#334155; margin-bottom:6px;">
             <strong>Candidate:</strong> ${candidateName} &nbsp;|&nbsp;
             <strong>Assessment Serial ID:</strong> <span style="font-family:monospace; font-weight:700; color:#1e1b4b;">${serialId}</span> &nbsp;|&nbsp;

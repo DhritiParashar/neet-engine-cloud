@@ -14,7 +14,7 @@ window.syncGrePrepFromMock = function () {
   const ratio = Math.max(0, Math.min(1, Number(latest.score || 0) / Math.max(1, Number(latest.maxScore || 54))));
   window.GRE_PREP_STATE.quant = Math.min(170, Math.max(130, Math.round(130 + ratio * 40)));
   window.GRE_PREP_STATE.verbal = Math.min(170, Math.max(130, Math.round(130 + ratio * 38)));
-  window.GRE_PREP_STATE.syncNote = `Synced from Mock #${hist.length} (${latest.score}/${latest.maxScore}) → Est. ${window.GRE_PREP_STATE.quant + window.GRE_PREP_STATE.verbal}/340`;
+  window.GRE_PREP_STATE.syncNote = `Synced from Mock #${hist.length} (${(latest.score ?? latest.netScore ?? 0)} / ${(latest.maxScore || latest.totalMarks || latest.maxMarks || ((Array.isArray(latest.questions) ? latest.questions.length : 66) * (String(latest.blueprint || "").includes("CAT") ? 3 : 1)))}) → Est. ${window.GRE_PREP_STATE.quant + window.GRE_PREP_STATE.verbal}/340`;
   window.renderTab6(window._LAST_TAB6_EL || document.getElementById("tab-content"));
 };
 
