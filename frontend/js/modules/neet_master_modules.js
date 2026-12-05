@@ -902,7 +902,7 @@
           </div>
           <div style="font-size:12px;font-weight:600;color:#0f172a;margin-bottom:6px;white-space:pre-line;">${esc(it.prompt)}</div>
           <div style="font-size:11px;color:#334155;margin-bottom:3px;"><strong>Your Submitted Response:</strong> ${esc(it.userText)}</div>
-          <div style="font-size:11px;color:#047857;margin-bottom:4px;"><strong>Official Answer:</strong> ${esc(it.officialText)}</div>
+          <div style="font-size:11px;color:#047857;margin-bottom:4px;"><strong>Correct Answer:</strong> ${esc(it.officialText)}</div>
           <div style="font-size:11px;color:#1e293b;background:#f8fafc;padding:6px 8px;border-radius:6px;"><strong>Solution:</strong> ${esc(it.explanation)}</div>
         </div>
       `;
@@ -1148,7 +1148,7 @@ ${!window._CBT_SUBMITTED ? `        <div class="grid grid-cols-1 lg:grid-cols-12
                 }).join("")}
               </div>
             `}
-            ${window._CBT_SUBMITTED ? `<div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950"><strong>Official Answer:</strong> ${q.options_json ? q.options_json[Number(q.correct_answer)] : q.correct_answer}<br/><strong>Solution:</strong> ${q.explanation}</div>` : ""}
+            ${window._CBT_SUBMITTED ? `<div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950"><strong>Correct Answer:</strong> ${q.options_json ? q.options_json[Number(q.correct_answer)] : q.correct_answer}<br/><strong>Solution:</strong> ${q.explanation}</div>` : ""}
             <div class="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-100">
               <div class="flex flex-wrap gap-2">
                 <button type="button" onclick="const nb=document.getElementById('cbt-num-box'); if(nb) window._CBT_ANS[${qIdx}]=nb.value.trim(); if(window._CBT_IDX<${totalQs - 1}) window._CBT_IDX++; window.renderScienceTab4();" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer">Save &amp; Next</button>
@@ -1520,7 +1520,7 @@ ${!window._CBT_SUBMITTED ? `        <div class="grid grid-cols-1 lg:grid-cols-12
                 }).join("")}
               </div>
             `}
-            ${window._PM_SUBMITTED ? `<div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950"><strong>Official Answer:</strong> ${q.options_json ? q.options_json[Number(q.correct_answer)] : q.correct_answer}<br/><strong>Solution:</strong> ${q.explanation}</div>` : ""}
+            ${window._PM_SUBMITTED ? `<div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950"><strong>Correct Answer:</strong> ${q.options_json ? q.options_json[Number(q.correct_answer)] : q.correct_answer}<br/><strong>Solution:</strong> ${q.explanation}</div>` : ""}
             <div class="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-100">
               <div class="flex gap-2">
                 <button type="button" onclick="const nb=document.getElementById('pm-num-box'); if(nb) window._PM_ANS[${qIdx}]=nb.value.trim(); if(window._PM_IDX<${totalQs - 1}) window._PM_IDX++; window.renderScienceTab5();" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold cursor-pointer">Save &amp; Next</button>
@@ -2632,7 +2632,7 @@ ${!window._CBT_SUBMITTED ? `        <div class="grid grid-cols-1 lg:grid-cols-12
                   </div>
                   <div class="text-sm font-bold text-slate-900 whitespace-pre-line">${it.prompt}</div>
                   <div class="text-rose-700"><strong>Your Response:</strong> ${it.userText}</div>
-                  <div class="text-emerald-700"><strong>Official Answer:</strong> ${it.officialText}</div>
+                  <div class="text-emerald-700"><strong>Correct Answer:</strong> ${it.officialText}</div>
                   <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-700"><strong>Concept Fix &amp; Rule:</strong> ${it.explanation}</div>
                 </div>
               `).join("")}

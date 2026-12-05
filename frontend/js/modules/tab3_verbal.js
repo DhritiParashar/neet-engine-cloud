@@ -508,7 +508,7 @@ window.renderMockSimulator4 = async function (el) {
 
         ${st.submitted ? `
           <div class="p-3.5 rounded-xl ${isCorrect ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-rose-50 border-rose-300 text-rose-900'} border text-xs">
-            <strong>${isCorrect ? "Correct!" : "Incorrect / Unattempted."} Official Answer: ${qObj.isTita ? qObj.ans : "(" + String.fromCharCode(65 + qObj.ans) + ") " + (qObj.opts[qObj.ans] || "")}.</strong> ${qObj.exp}
+            <strong>${isCorrect ? "Correct!" : "Incorrect / Unattempted."} Correct Answer: ${qObj.isTita ? qObj.ans : "(" + String.fromCharCode(65 + qObj.ans) + ") " + (qObj.opts[qObj.ans] || "")}.</strong> ${qObj.exp}
           </div>
         ` : ""}
 
@@ -573,7 +573,7 @@ window.renderMockSimulator4 = async function (el) {
           </div>
           <div style="font-size:12px; font-weight:600; color:#0f172a; margin-bottom:6px;">${q.q}</div>
           <div style="font-size:11px; color:#334155;"><strong>Your Submitted Response:</strong> ${subText}</div>
-          <div style="font-size:11px; color:#065f46;"><strong>Official Answer:</strong> ${offText}</div>
+          <div style="font-size:11px; color:#065f46;"><strong>Correct Answer:</strong> ${offText}</div>
           <div style="font-size:11px; color:#475569; margin-top:4px;"><strong>Solution:</strong> ${q.exp}</div>
         </div>
       `;

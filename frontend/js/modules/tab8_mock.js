@@ -525,7 +525,7 @@ window.printOfficialDiagnosticMarksheet = function () {
           <strong>Your Submitted Response:</strong> <span style="color:${statusColor}; font-weight:600;">${window.cleanMathText(userDisplay)}</span>
         </div>
         <div style="font-size:11px; background:#ecfdf5; padding:6px 10px; border-radius:6px; color:#065f46;">
-          <strong>Official Answer:</strong> ${window.cleanMathText(officialAns)}<br/>
+          <strong>Correct Answer:</strong> ${window.cleanMathText(officialAns)}<br/>
           <strong>Solution:</strong> ${window.cleanMathText(q.explanation || "")}
         </div>
       </div>
@@ -732,7 +732,7 @@ window.printOfficialDiagnosticMarksheet = function () {
           <strong>Your Submitted Response:</strong> <span style="color:${statusColor}; font-weight:600;">${window.cleanMathText(userDisplay)}</span>
         </div>
         <div style="font-size:11px; background:#ecfdf5; padding:5px 10px; border-radius:6px; color:#065f46;">
-          <strong>Official Answer:</strong> ${window.cleanMathText(officialAns)}<br/>
+          <strong>Correct Answer:</strong> ${window.cleanMathText(officialAns)}<br/>
           <strong>Solution:</strong> ${window.cleanMathText(q.explanation || "")}
         </div>
       </div>
